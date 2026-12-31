@@ -18,6 +18,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// The palette must not depend on whether the CPU can multiply and add at once. This is for Clang, which has no
+// flag for it when it stands in for MSVC. GCC gets one from build.rs.
+#ifdef __clang__
+#pragma STDC FP_CONTRACT OFF
+#endif
+
 #ifndef IMG_GIF_PALETTE_TYPES
 #define IMG_GIF_PALETTE_TYPES
 namespace img {
@@ -40,10 +46,11 @@ namespace hn = hwy::HWY_NAMESPACE;
 using D = hn::CappedTag<double, 4>;
 using V = hn::Vec<D>;
 
-// The first of the lowest values so far in each lane.
+// The first of the lowest values so far in each lane. Members have no initializers, as the
+// constructor that makes would not be compiled for the target.
 struct Lowest {
-    V value = hn::Set(D(), DBL_MAX);
-    V index = hn::Zero(D());
+    V value;
+    V index;
 
     HWY_INLINE void Add(V v, V at)
     {
@@ -74,7 +81,8 @@ void GifLearn(Network* HWY_RESTRICT network, const double* HWY_RESTRICT color, d
     auto& colors = network->colors;
 
     // The closest neuron, and the closest with a handicap for those that often are.
-    Lowest closest, winner;
+    Lowest closest { hn::Set(d, DBL_MAX), hn::Zero(d) };
+    Lowest winner = closest;
     V index = hn::Iota(d, 0);
     for (size_t i = 0; i < kNeurons; i += step) {
         const auto difference = [&](size_t channel) HWY_ATTR {
