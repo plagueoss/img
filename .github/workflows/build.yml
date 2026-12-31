@@ -49,30 +49,30 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             # The runner's glibc is the oldest one the binary runs on, so pin it.
-            os: ubuntu-24.04
+            os: blacksmith-4vcpu-ubuntu-2404
             cxx: g++-14
             bin_name: img
             archive_ext: tar.gz
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-24.04-arm
+            os: blacksmith-4vcpu-ubuntu-2404-arm
             cxx: g++-14
             bin_name: img
             archive_ext: tar.gz
           - target: aarch64-apple-darwin
             # Cross-compiled, because GitHub often has no arm64 macOS runner free and
             # cancels the job after 15 minutes. test-macos-arm64 runs this binary.
-            os: macos-26-intel
+            os: blacksmith-6vcpu-macos-26
             cross: true
             bin_name: img
             archive_ext: tar.gz
             macosx_deployment_target: "11.0"
           - target: x86_64-apple-darwin
-            os: macos-26-intel
+            os: blacksmith-6vcpu-macos-26
             bin_name: img
             archive_ext: tar.gz
             macosx_deployment_target: "11.0"
           - target: x86_64-pc-windows-msvc
-            os: windows-latest
+            os: blacksmith-4vcpu-windows-2025
             bin_name: img.exe
             archive_ext: zip
 
@@ -236,16 +236,16 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-24.04
+            os: blacksmith-4vcpu-ubuntu-2404
             cxx: g++-14
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-24.04-arm
+            os: blacksmith-4vcpu-ubuntu-2404-arm
             cxx: g++-14
           - target: x86_64-apple-darwin
-            os: macos-26-intel
+            os: blacksmith-6vcpu-macos-26
             macosx_deployment_target: "11.0"
           - target: x86_64-pc-windows-msvc
-            os: windows-latest
+            os: blacksmith-4vcpu-windows-2025
 
     steps:
       - name: Checkout repository
@@ -298,7 +298,7 @@ jobs:
     name: Test (aarch64-apple-darwin)
     if: github.event_name == 'pull_request'
     needs: build
-    runs-on: macos-26
+    runs-on: blacksmith-6vcpu-macos-26
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

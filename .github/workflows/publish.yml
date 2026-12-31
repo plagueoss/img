@@ -17,7 +17,7 @@ jobs:
   prepare:
     name: Determine release
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     outputs:
       release: ${{ steps.version.outputs.release }}
       version: ${{ steps.version.outputs.version }}
@@ -88,7 +88,7 @@ jobs:
       needs.prepare.result == 'success' &&
       needs.verify.result == 'success' &&
       needs.build.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     concurrency:
       group: npm-publish
       cancel-in-progress: false
