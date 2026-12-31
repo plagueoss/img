@@ -79,8 +79,8 @@ fn samples_to_u8(result: DecodingResult) -> Result<Vec<u8>, CodecError> {
 
 fn decode_tiff_samples(
     color_type: ColorType,
-    samples: &[u8],
-    rgba: &mut [u8],
+    samples: Vec<u8>,
+    rgba: &mut Vec<u8>,
 ) -> Result<bool, CodecError> {
     let has_alpha = match color_type {
         ColorType::RGBA(_) => {
@@ -90,7 +90,7 @@ fn decode_tiff_samples(
                     message: "Decoded RGBA TIFF buffer size mismatch.".to_owned(),
                 });
             }
-            rgba.copy_from_slice(samples);
+            *rgba = samples;
             true
         }
         ColorType::RGB(_) => {
@@ -248,7 +248,7 @@ impl FormatCodec for TiffCodec {
         })?;
         let samples = samples_to_u8(raw_image)?;
         let mut rgba = try_alloc_rgba(width, height, options.max_pixels)?;
-        let has_alpha = decode_tiff_samples(color_type, &samples, &mut rgba)?;
+        let has_alpha = decode_tiff_samples(color_type, samples, &mut rgba)?;
 
         Ok(DecodedImage {
             width,
@@ -330,10 +330,13 @@ fn write_tiff<C: colortype::ColorType, const SAMPLES: usize>(
         .chunks(rows_per_strip * image.width as usize)
         .collect();
     let compressed = parallelism.map(strips.len(), |index| {
-        let samples: Vec<u8> = strips[index]
+        let mut samples = vec![0; strips[index].len() * SAMPLES];
+        for (px, to) in strips[index]
             .iter()
-            .flat_map(|px| px.first_chunk::<SAMPLES>().copied().unwrap_or([0; SAMPLES]))
-            .collect();
+            .zip(samples.as_chunks_mut::<SAMPLES>().0)
+        {
+            to.copy_from_slice(&px[..SAMPLES]);
+        }
         compression.compress(&samples)
     });
 

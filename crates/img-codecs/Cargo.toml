@@ -6,12 +6,14 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+bytemuck.workspace = true
+crc32fast.workspace = true
 flate2.workspace = true
 gif.workspace = true
 img-core = { path = "../img-core" }
+img-highway = { path = "../img-highway" }
 img-parts.workspace = true
 img-webp = { path = "../img-webp" }
-jpeg-encoder.workspace = true
 kamadak-exif.workspace = true
 oxideav-avif.workspace = true
 png.workspace = true
@@ -25,6 +27,9 @@ thiserror.workspace = true
 tiff.workspace = true
 webp.workspace = true
 zune-jpeg.workspace = true
+
+[dev-dependencies]
+jpeg-encoder.workspace = true
 
 [lints]
 workspace = true

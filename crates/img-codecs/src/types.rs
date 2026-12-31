@@ -301,15 +301,13 @@ pub fn check_pixel_limit(width: u32, height: u32, max_pixels: u64) -> Result<u64
     Ok(pixels)
 }
 
+/// Zeroed bytes. The memory comes from the system that way, so nothing is written to it here.
 pub fn try_alloc_bytes(byte_len: usize) -> Result<Vec<u8>, CodecError> {
-    let mut buf = Vec::new();
-    buf.try_reserve_exact(byte_len)
-        .map_err(|err| CodecError::AllocationFailed {
-            bytes: byte_len,
-            reason: err.to_string(),
-        })?;
-    buf.resize(byte_len, 0);
-    Ok(buf)
+    bytemuck::try_zeroed_vec(byte_len).map_err(|()| CodecError::AllocationFailed {
+        bytes: byte_len,
+        reason: "memory allocation failed because the memory allocator returned an error"
+            .to_owned(),
+    })
 }
 
 pub fn try_alloc_rgba(width: u32, height: u32, max_pixels: u64) -> Result<Vec<u8>, CodecError> {

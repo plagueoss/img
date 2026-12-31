@@ -7,6 +7,8 @@ use img_parts::{Bytes, ImageEXIF, ImageICC};
 use crate::types::ImageMetadata;
 
 const JPEG_XMP_PREFIX: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+/// Enough for the metadata of most files.
+const JPEG_HEAD_LEN: usize = 64 * 1024;
 const PNG_XMP_KEYWORD: &[u8] = b"XML:com.adobe.xmp\0";
 const CHUNK_VP8X: [u8; 4] = *b"VP8X";
 const CHUNK_ALPH: [u8; 4] = *b"ALPH";
@@ -92,7 +94,13 @@ pub fn normalize_exif_orientation(raw_exif: &[u8]) -> Vec<u8> {
 }
 
 pub fn extract_jpeg_metadata(bytes: &[u8]) -> ImageMetadata {
-    let Ok(jpeg) = Jpeg::from_bytes(Bytes::copy_from_slice(bytes)) else {
+    // The image data has nothing to add, so there is mostly no need for a copy of it.
+    let whole = || Jpeg::from_bytes(Bytes::copy_from_slice(bytes)).ok();
+    let Some(jpeg) = bytes
+        .get(..JPEG_HEAD_LEN)
+        .and_then(parse_whole_jpeg_header)
+        .or_else(whole)
+    else {
         return ImageMetadata::default();
     };
 
@@ -113,13 +121,39 @@ pub fn extract_jpeg_metadata(bytes: &[u8]) -> ImageMetadata {
     }
 }
 
+/// What `head` has in front of the image data, if that is all there is.
+fn parse_whole_jpeg_header(head: &[u8]) -> Option<Jpeg> {
+    let jpeg = Jpeg::from_bytes(Bytes::copy_from_slice(head)).ok()?;
+    let last = jpeg.segments().last()?;
+    (last.marker() == markers::SOS).then_some(jpeg)
+}
+
 /// Whether `head` has all of a JPEG's segments up to the image data, which is all that
 /// `extract_jpeg_metadata` looks at.
 pub fn has_whole_jpeg_header(head: &[u8]) -> bool {
-    Jpeg::from_bytes(Bytes::copy_from_slice(head)).is_ok_and(|jpeg| {
-        let last = jpeg.segments().last();
-        last.is_some_and(|segment| segment.marker() == markers::SOS)
-    })
+    parse_whole_jpeg_header(head).is_some()
+}
+
+/// A copy of a PNG file that leaves out its image data, or nothing if that is damaged.
+fn without_image_data(bytes: &[u8]) -> Option<Vec<u8>> {
+    const SIGNATURE_LEN: usize = 8;
+    let mut out = bytes.get(..SIGNATURE_LEN)?.to_vec();
+    let mut rest = &bytes[SIGNATURE_LEN..];
+    while let Some((len, after)) = rest.split_first_chunk() {
+        let len = u32::from_be_bytes(*len) as usize;
+        let (body, after) = after.split_at_checked(len.checked_add(4)?)?;
+        let (crc, after) = after.split_first_chunk()?;
+        if !body.starts_with(b"IDAT") {
+            out.extend_from_slice(&rest[..body.len() + 8]);
+        } else if crc32fast::hash(body) != u32::from_be_bytes(*crc) {
+            return None;
+        }
+        if body.starts_with(b"IEND") {
+            return Some(out);
+        }
+        rest = after;
+    }
+    rest.is_empty().then_some(out)
 }
 
 pub fn inject_jpeg_metadata(encoded: Vec<u8>, meta: &ImageMetadata) -> Vec<u8> {
@@ -154,7 +188,7 @@ pub fn inject_jpeg_metadata(encoded: Vec<u8>, meta: &ImageMetadata) -> Vec<u8> {
 }
 
 pub fn extract_png_metadata(bytes: &[u8]) -> ImageMetadata {
-    let Ok(png) = Png::from_bytes(Bytes::copy_from_slice(bytes)) else {
+    let Some(png) = without_image_data(bytes).and_then(|it| Png::from_bytes(it.into()).ok()) else {
         return ImageMetadata::default();
     };
 
