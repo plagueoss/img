@@ -30,20 +30,22 @@ breaking changes. For changes with no user-facing effect, run
    the new version.
 
 Pull requests that touch native code also run **Release builds**, which builds and
-tests every released platform without publishing.
+smoke-tests every released platform without publishing.
 
 **Release builds** also runs when native code merges to `main`, to fill the Cargo caches
 that releases restore. A release never saves caches, so one that starts before that run
 finishes, or after a new Rust version, compiles every dependency and takes longer.
 
-Codec tests run beside the builds with the `release-test` profile, which is `release`
-without ThinLTO. The published binary still uses ThinLTO and gets a smoke test.
+Tests run on two CPU types, because the codecs have separate code for each: **CI** tests
+the whole workspace on x86-64 Linux, and **Release builds** tests the codecs on arm64
+Linux. The arm64 job uses the `release-test` profile, which is `release` without ThinLTO.
+The published binaries still use ThinLTO. On every platform, a smoke test converts images
+to WebP, decodes them again, and checks their dimensions.
 
-The Apple Silicon binary is cross-compiled on an Intel Mac runner, because GitHub's
-arm64 macOS runners are sometimes unavailable. The release only checks that binary's
-architecture, signature, and minimum macOS version. It runs for real in the
-**Test (aarch64-apple-darwin)** job on pull requests, so check that job on the
-release PR before merging. If it was cancelled for lack of a runner, re-run it.
+Jobs run on [Blacksmith](https://docs.blacksmith.sh/) runners, except the one that
+publishes. npm trusted publishing only supports GitHub-hosted runners, so keep that job on
+`ubuntu-latest`. Blacksmith has no Intel Macs, so the Intel Mac binary is cross-compiled on
+Apple Silicon and smoke-tested under Rosetta.
 
 To publish a version that is already on `main` but was never released, open
 **Actions > Rust Release > Run workflow** and select `main`. The optional version
