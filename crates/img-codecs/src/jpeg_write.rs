@@ -501,9 +501,17 @@ fn write_scans(writer: &mut Writer, blocks: &[Blocks; 3], tables: &[Tables; 2]) 
     }
 }
 
-#[cfg(all(test, target_arch = "x86_64"))]
+#[cfg(test)]
 mod tests {
-    use jpeg_encoder::{ColorType, Encoder};
+    const SIZES: [(u16, u16); 7] = [
+        (1, 1),
+        (7, 9),
+        (8, 8),
+        (16, 16),
+        (17, 15),
+        (33, 50),
+        (100, 41),
+    ];
 
     /// Noise that gets stronger to the right, on top of a gradient.
     fn image(width: u16, height: u16) -> Vec<[u8; 4]> {
@@ -528,22 +536,40 @@ mod tests {
             .collect()
     }
 
+    /// The sums are of files that were the same as those of the `jpeg-encoder` crate with AVX2.
     #[test]
+    fn files_are_the_same_on_every_processor() {
+        let sums = [1, 50, 80, 89, 90, 100].map(|quality| {
+            [false, true].map(|progressive| {
+                let mut sum = crc32fast::Hasher::new();
+                for (width, height) in SIZES {
+                    let pixels = image(width, height);
+                    sum.update(&super::write(&pixels, width, height, quality, progressive));
+                }
+                sum.finalize()
+            })
+        });
+        let expected = [
+            [0x1b01_4466, 0xcd06_03a7],
+            [0x9099_824d, 0xabc5_3484],
+            [0x3434_3674, 0xe41c_6026],
+            [0x07ed_95a8, 0xdac8_35c1],
+            [0x070f_e69b, 0xf132_6ebc],
+            [0xe5f5_d1e7, 0xf2b1_2de9],
+        ];
+        assert_eq!(sums, expected);
+    }
+
+    #[test]
+    #[cfg(target_arch = "x86_64")]
     fn files_are_the_same_as_those_of_the_crate() {
+        use jpeg_encoder::{ColorType, Encoder};
+
         // Without it, the crate rounds in another way.
         if !std::arch::is_x86_feature_detected!("avx2") {
             return;
         }
-        let sizes = [
-            (1, 1),
-            (7, 9),
-            (8, 8),
-            (16, 16),
-            (17, 15),
-            (33, 50),
-            (100, 41),
-        ];
-        for (width, height) in sizes {
+        for (width, height) in SIZES {
             let pixels = image(width, height);
             for quality in [1, 30, 50, 80, 89, 90, 95, 100] {
                 for progressive in [false, true] {

@@ -11,7 +11,8 @@ use crate::gif_palette;
 use crate::registry::FormatCodec;
 use crate::types::{
     AnimationData, DecodeOptions, DecodedImage, EncodeInput, EncodeOptions, Frame, ImageMetadata,
-    InputFormat, ProbeInfo, check_pixel_limit, rgba_has_transparency, try_alloc_rgba,
+    InputFormat, ProbeInfo, check_pixel_limit, check_rgba_size, rgba_has_transparency,
+    try_alloc_rgba,
 };
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -236,6 +237,7 @@ fn encode_frame(
         format: "gif",
         message: format!("GIF frame height {} exceeds maximum 65535.", frame.height),
     })?;
+    check_rgba_size("gif", frame.width, frame.height, &frame.rgba)?;
     let mut encoded = indexed_frame(width, height, &frame.rgba, speed);
     encoded.delay = u16::try_from(frame.delay_ms / 10).unwrap_or(u16::MAX);
     encoded.dispose = if has_alpha {

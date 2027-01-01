@@ -77,22 +77,25 @@ fn samples_to_u8(result: DecodingResult) -> Result<Vec<u8>, CodecError> {
     }
 }
 
+/// The RGBA pixels, and whether they can be transparent.
 fn decode_tiff_samples(
     color_type: ColorType,
     samples: Vec<u8>,
-    rgba: &mut Vec<u8>,
-) -> Result<bool, CodecError> {
-    let has_alpha = match color_type {
-        ColorType::RGBA(_) => {
-            if samples.len() != rgba.len() {
-                return Err(CodecError::Decode {
-                    format: "tiff",
-                    message: "Decoded RGBA TIFF buffer size mismatch.".to_owned(),
-                });
-            }
-            *rgba = samples;
-            true
+    (width, height): (u32, u32),
+    max_pixels: u64,
+) -> Result<(Vec<u8>, bool), CodecError> {
+    if matches!(color_type, ColorType::RGBA(_)) {
+        if samples.len() as u128 != u128::from(width) * u128::from(height) * 4 {
+            return Err(CodecError::Decode {
+                format: "tiff",
+                message: "Decoded RGBA TIFF buffer size mismatch.".to_owned(),
+            });
         }
+        return Ok((samples, true));
+    }
+
+    let mut rgba = try_alloc_rgba(width, height, max_pixels)?;
+    let has_alpha = match color_type {
         ColorType::RGB(_) => {
             for (src, dst) in samples
                 .as_chunks::<3>()
@@ -181,7 +184,7 @@ fn decode_tiff_samples(
         }
     };
 
-    Ok(has_alpha)
+    Ok((rgba, has_alpha))
 }
 
 impl FormatCodec for TiffCodec {
@@ -247,8 +250,8 @@ impl FormatCodec for TiffCodec {
             message: err.to_string(),
         })?;
         let samples = samples_to_u8(raw_image)?;
-        let mut rgba = try_alloc_rgba(width, height, options.max_pixels)?;
-        let has_alpha = decode_tiff_samples(color_type, samples, &mut rgba)?;
+        let (rgba, has_alpha) =
+            decode_tiff_samples(color_type, samples, (width, height), options.max_pixels)?;
 
         Ok(DecodedImage {
             width,

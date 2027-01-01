@@ -114,7 +114,8 @@ void GifLearn(Network* HWY_RESTRICT network, const double* HWY_RESTRICT color, d
         for (size_t i = start; i < end; i += step) {
             const size_t count = HWY_MIN(step, end - i);
             const V v = hn::LoadN(d, values + i, count);
-            const V by = hn::LoadN(d, falloff + kReach + i - center, count);
+            // The sum comes first, as a pointer past the end of `falloff` is not allowed.
+            const V by = hn::LoadN(d, falloff + (kReach + i - center), count);
             hn::StoreN(hn::Sub(v, hn::Mul(by, hn::Sub(v, to))), d, values + i, count);
         }
     }

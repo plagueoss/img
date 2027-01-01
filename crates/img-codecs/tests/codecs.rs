@@ -756,7 +756,33 @@ fn a_buffer_that_does_not_fit_the_image_is_an_error() {
         (20, 10, &too_long),
         (u32::MAX, u32::MAX, &rgba),
     ] {
-        for format in [OutputFormat::Png, OutputFormat::Tiff, OutputFormat::Webp] {
+        let animation = AnimationData {
+            frames: vec![Frame {
+                width,
+                height,
+                rgba: rgba.to_vec(),
+                delay_ms: 100,
+            }],
+            loop_count: 0,
+        };
+        let input = EncodeInput {
+            width: 20,
+            height: 10,
+            rgba: &[],
+            has_alpha: true,
+            metadata: &meta,
+            animation: Some(&animation),
+        };
+        let result = registry.encode(OutputFormat::Gif, &input, &EncodeOptions::default());
+        assert!(result.is_err(), "GIF frame {width}x{height} {}", rgba.len());
+
+        for format in [
+            OutputFormat::Png,
+            OutputFormat::Tiff,
+            OutputFormat::Webp,
+            OutputFormat::Jpeg,
+            OutputFormat::Gif,
+        ] {
             for (compression, palette) in [(9, false), (2, false), (9, true)] {
                 let input = EncodeInput {
                     width,
