@@ -853,9 +853,12 @@ dependencies = [
 name = "img-codecs"
 version = "0.6.0"
 dependencies = [
+ "bytemuck",
+ "crc32fast",
  "flate2",
  "gif",
  "img-core",
+ "img-highway",
  "img-parts",
  "img-webp",
  "jpeg-encoder",

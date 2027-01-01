@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::io::Cursor;
 
 use gif::{
@@ -6,10 +7,12 @@ use gif::{
 };
 
 use crate::error::CodecError;
+use crate::gif_palette;
 use crate::registry::FormatCodec;
 use crate::types::{
     AnimationData, DecodeOptions, DecodedImage, EncodeInput, EncodeOptions, Frame, ImageMetadata,
-    InputFormat, ProbeInfo, check_pixel_limit, rgba_has_transparency, try_alloc_rgba,
+    InputFormat, ProbeInfo, check_pixel_limit, check_rgba_size, rgba_has_transparency,
+    try_alloc_rgba,
 };
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -79,7 +82,7 @@ fn parse_xmp_orientation(xmp: &str) -> Option<u16> {
     None
 }
 
-const fn effort_to_gif_speed(effort: u8) -> i32 {
+const fn effort_to_gif_speed(effort: u8) -> usize {
     match effort {
         0 => 30,
         1 => 25,
@@ -215,7 +218,7 @@ fn probe_gif(
 fn encode_frame(
     frame: &Frame,
     has_alpha: bool,
-    speed: i32,
+    speed: usize,
 ) -> Result<GifFrame<'static>, CodecError> {
     if frame.delay_ms < 10 || frame.delay_ms > 65_530 || !frame.delay_ms.is_multiple_of(10) {
         return Err(CodecError::Encode {
@@ -234,8 +237,8 @@ fn encode_frame(
         format: "gif",
         message: format!("GIF frame height {} exceeds maximum 65535.", frame.height),
     })?;
-    let mut pixels = frame.rgba.clone();
-    let mut encoded = GifFrame::from_rgba_speed(width, height, &mut pixels, speed);
+    check_rgba_size("gif", frame.width, frame.height, &frame.rgba)?;
+    let mut encoded = indexed_frame(width, height, &frame.rgba, speed);
     encoded.delay = u16::try_from(frame.delay_ms / 10).unwrap_or(u16::MAX);
     encoded.dispose = if has_alpha {
         DisposalMethod::Background
@@ -244,6 +247,18 @@ fn encode_frame(
     };
     encoded.make_lzw_pre_encoded();
     Ok(encoded)
+}
+
+fn indexed_frame(width: u16, height: u16, rgba: &[u8], speed: usize) -> GifFrame<'static> {
+    let indexed = gif_palette::index(rgba.as_chunks().0, speed);
+    GifFrame {
+        width,
+        height,
+        buffer: Cow::Owned(indexed.indices),
+        palette: Some(indexed.palette),
+        transparent: indexed.transparent,
+        ..GifFrame::default()
+    }
 }
 
 impl FormatCodec for GifCodec {
@@ -400,8 +415,8 @@ impl FormatCodec for GifCodec {
                         })?;
                 }
             } else {
-                let mut pixels = image.rgba.to_vec();
-                let gif_frame = GifFrame::from_rgba_speed(width, height, &mut pixels, speed);
+                image.check_size("gif")?;
+                let gif_frame = indexed_frame(width, height, image.rgba, speed);
                 encoder
                     .write_frame(&gif_frame)
                     .map_err(|err| CodecError::Encode {

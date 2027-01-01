@@ -1,10 +1,10 @@
-use jpeg_encoder::{ColorType, Encoder};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
 use crate::error::CodecError;
+use crate::jpeg_write;
 use crate::metadata::{extract_jpeg_metadata, has_whole_jpeg_header, inject_jpeg_metadata};
 use crate::registry::FormatCodec;
 use crate::types::{
@@ -137,15 +137,10 @@ impl FormatCodec for JpegCodec {
             message: format!("JPEG height {} exceeds maximum 65535.", image.height),
         })?;
 
-        let mut out = Vec::new();
-        let mut encoder = Encoder::new(&mut out, options.quality);
-        encoder.set_progressive(options.progressive);
-        encoder
-            .encode(image.rgba, width, height, ColorType::Rgba)
-            .map_err(|err| CodecError::Encode {
-                format: "jpeg",
-                message: err.to_string(),
-            })?;
+        image.check_size("jpeg")?;
+
+        let pixels = image.rgba.as_chunks().0;
+        let out = jpeg_write::write(pixels, width, height, options.quality, options.progressive);
 
         if options.preserve_metadata {
             Ok(inject_jpeg_metadata(out, image.metadata))

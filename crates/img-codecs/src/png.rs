@@ -80,6 +80,43 @@ fn png_info_has_alpha(info: &png::Info<'_>) -> bool {
     ) || info.trns.is_some()
 }
 
+fn expand_to_rgba(
+    color_type: png::ColorType,
+    from: &[u8],
+    to: &mut [u8],
+) -> Result<(), CodecError> {
+    let to = to.as_chunks_mut::<4>().0.iter_mut();
+    match color_type {
+        png::ColorType::Rgba => {
+            for (&from, to) in from.as_chunks::<4>().0.iter().zip(to) {
+                *to = from;
+            }
+        }
+        png::ColorType::Rgb => {
+            for (&[r, g, b], to) in from.as_chunks::<3>().0.iter().zip(to) {
+                *to = [r, g, b, 255];
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for (&[gray, alpha], to) in from.as_chunks::<2>().0.iter().zip(to) {
+                *to = [gray, gray, gray, alpha];
+            }
+        }
+        png::ColorType::Grayscale => {
+            for (&gray, to) in from.iter().zip(to) {
+                *to = [gray, gray, gray, 255];
+            }
+        }
+        png::ColorType::Indexed => {
+            return Err(CodecError::Decode {
+                format: "png",
+                message: "Indexed PNG was not expanded as expected.".to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
 impl FormatCodec for PngCodec {
     fn probe(&self, bytes: &[u8], options: &DecodeOptions) -> Result<ProbeInfo, CodecError> {
         let decoder = png::Decoder::new(Cursor::new(bytes));
@@ -126,74 +163,40 @@ impl FormatCodec for PngCodec {
         };
         check_pixel_limit(width, height, options.max_pixels)?;
 
-        let out_size = reader
-            .output_buffer_size()
-            .ok_or_else(|| CodecError::Decode {
+        let to_error = |err: png::DecodingError| CodecError::Decode {
+            format: "png",
+            message: err.to_string(),
+        };
+        let to_size = |size: Option<usize>| {
+            size.ok_or_else(|| CodecError::Decode {
                 format: "png",
                 message: "PNG output buffer size overflow.".to_owned(),
-            })?;
-        let mut raw = try_alloc_bytes(out_size)?;
-        let output_info = reader
-            .next_frame(&mut raw)
-            .map_err(|err| CodecError::Decode {
-                format: "png",
-                message: err.to_string(),
-            })?;
-        let frame_bytes = &raw[..output_info.buffer_size()];
+            })
+        };
+        let out_size = to_size(reader.output_buffer_size())?;
+        let (color_type, _) = reader.output_color_type();
         let mut rgba = try_alloc_rgba(width, height, options.max_pixels)?;
 
-        match output_info.color_type {
-            png::ColorType::Rgba => {
-                if frame_bytes.len() != rgba.len() {
-                    return Err(CodecError::Decode {
-                        format: "png",
-                        message: "Decoded RGBA PNG buffer size mismatch.".to_owned(),
-                    });
-                }
-                rgba.copy_from_slice(frame_bytes);
-            }
-            png::ColorType::Rgb => {
-                for (src, dst) in frame_bytes
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .zip(rgba.as_chunks_mut::<4>().0.iter_mut())
-                {
-                    dst[0] = src[0];
-                    dst[1] = src[1];
-                    dst[2] = src[2];
-                    dst[3] = 255;
-                }
-            }
-            png::ColorType::GrayscaleAlpha => {
-                for (src, dst) in frame_bytes
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .zip(rgba.as_chunks_mut::<4>().0.iter_mut())
-                {
-                    dst[0] = src[0];
-                    dst[1] = src[0];
-                    dst[2] = src[0];
-                    dst[3] = src[1];
-                }
-            }
-            png::ColorType::Grayscale => {
-                for (&gray, dst) in frame_bytes
-                    .iter()
-                    .zip(rgba.as_chunks_mut::<4>().0.iter_mut())
-                {
-                    dst[0] = gray;
-                    dst[1] = gray;
-                    dst[2] = gray;
-                    dst[3] = 255;
-                }
-            }
-            png::ColorType::Indexed => {
+        if color_type == png::ColorType::Rgba {
+            if out_size != rgba.len() {
                 return Err(CodecError::Decode {
                     format: "png",
-                    message: "Indexed PNG was not expanded as expected.".to_owned(),
+                    message: "Decoded RGBA PNG buffer size mismatch.".to_owned(),
                 });
+            }
+            reader.next_frame(&mut rgba).map_err(to_error)?;
+        } else if reader.info().interlaced {
+            let mut raw = try_alloc_bytes(out_size)?;
+            let info = reader.next_frame(&mut raw).map_err(to_error)?;
+            expand_to_rgba(color_type, &raw[..info.buffer_size()], &mut rgba)?;
+        } else {
+            // One row at a time stays in the cache and takes no room for a second image.
+            let mut row = try_alloc_bytes(to_size(reader.output_line_size(width))?)?;
+            let mut rows = rgba.chunks_exact_mut(width as usize * 4);
+            while reader.read_row(&mut row).map_err(to_error)?.is_some() {
+                if let Some(to) = rows.next() {
+                    expand_to_rgba(color_type, &row, to)?;
+                }
             }
         }
 
@@ -205,7 +208,7 @@ impl FormatCodec for PngCodec {
             rgba,
             has_alpha: source_alpha
                 || matches!(
-                    output_info.color_type,
+                    color_type,
                     png::ColorType::Rgba | png::ColorType::GrayscaleAlpha
                 ),
             metadata,

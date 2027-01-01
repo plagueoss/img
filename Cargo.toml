@@ -9,8 +9,10 @@ license = "MIT"
 repository = "https://github.com/plagueoss/img"
 
 [workspace.dependencies]
+bytemuck = { version = "1", features = ["extern_crate_alloc"] }
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
+crc32fast = "1"
 fast_image_resize = "6.2"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 gif = "0.14"

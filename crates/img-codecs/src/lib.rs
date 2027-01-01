@@ -3,7 +3,9 @@
 pub mod avif;
 pub mod error;
 pub mod gif;
+mod gif_palette;
 pub mod jpeg;
+mod jpeg_write;
 pub mod metadata;
 pub mod png;
 mod png_stream;

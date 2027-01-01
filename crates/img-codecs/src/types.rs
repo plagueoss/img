@@ -267,22 +267,31 @@ pub struct EncodeInput<'a> {
 impl EncodeInput<'_> {
     /// For encoders that rely on `rgba` having all pixels of a still image, and no more.
     pub(crate) fn check_size(&self, format: &'static str) -> Result<(), CodecError> {
-        let (width, height) = (self.width, self.height);
-        if width == 0 || height == 0 {
-            return Err(CodecError::InvalidDimensions { width, height });
-        }
-        let expected = u128::from(width) * u128::from(height) * 4;
-        if self.rgba.len() as u128 != expected {
-            return Err(CodecError::Encode {
-                format,
-                message: format!(
-                    "{width}x{height} takes {expected} bytes of RGBA, but there are {}",
-                    self.rgba.len()
-                ),
-            });
-        }
-        Ok(())
+        check_rgba_size(format, self.width, self.height, self.rgba)
     }
+}
+
+/// Whether `rgba` has all of the pixels, and no more.
+pub(crate) fn check_rgba_size(
+    format: &'static str,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> Result<(), CodecError> {
+    if width == 0 || height == 0 {
+        return Err(CodecError::InvalidDimensions { width, height });
+    }
+    let expected = u128::from(width) * u128::from(height) * 4;
+    if rgba.len() as u128 != expected {
+        return Err(CodecError::Encode {
+            format,
+            message: format!(
+                "{width}x{height} takes {expected} bytes of RGBA, but there are {}",
+                rgba.len()
+            ),
+        });
+    }
+    Ok(())
 }
 
 pub fn check_pixel_limit(width: u32, height: u32, max_pixels: u64) -> Result<u64, CodecError> {
@@ -301,15 +310,13 @@ pub fn check_pixel_limit(width: u32, height: u32, max_pixels: u64) -> Result<u64
     Ok(pixels)
 }
 
+/// Zeroed bytes. The memory comes from the system that way, so nothing is written to it here.
 pub fn try_alloc_bytes(byte_len: usize) -> Result<Vec<u8>, CodecError> {
-    let mut buf = Vec::new();
-    buf.try_reserve_exact(byte_len)
-        .map_err(|err| CodecError::AllocationFailed {
-            bytes: byte_len,
-            reason: err.to_string(),
-        })?;
-    buf.resize(byte_len, 0);
-    Ok(buf)
+    bytemuck::try_zeroed_vec(byte_len).map_err(|()| CodecError::AllocationFailed {
+        bytes: byte_len,
+        reason: "memory allocation failed because the memory allocator returned an error"
+            .to_owned(),
+    })
 }
 
 pub fn try_alloc_rgba(width: u32, height: u32, max_pixels: u64) -> Result<Vec<u8>, CodecError> {

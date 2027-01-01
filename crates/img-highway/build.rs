@@ -4,6 +4,8 @@ use std::path::Path;
 fn main() {
     let csrc = Path::new("csrc");
     let sources = [
+        "csrc/highway_gif_palette.cpp",
+        "csrc/highway_jpeg_encoder.cpp",
         "csrc/highway_webp_decoder.cpp",
         "csrc/highway_webp_encoder.cpp",
         "csrc/hwy/targets.cc",
@@ -28,6 +30,8 @@ fn main() {
         // Highway requires optimization so `hwy::ChosenTarget::GetIndex()` is inlined
         // across translation units with differing `HWY_DISABLED_TARGETS`.
         .opt_level(if profile == "release" { 3 } else { 2 })
+        // The palette of a GIF must not depend on whether the CPU can multiply and add at once.
+        .flag_if_supported("-ffp-contract=off")
         .warnings(false);
 
     if target_env == "msvc" {
